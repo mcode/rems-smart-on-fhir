@@ -38,7 +38,9 @@ import {
 } from '../../Questionnaire/questionnaireUtil';
 import './MedReqDropDown.css';
 import * as env from 'env-var';
-import { MedicationBundle, submitToREMS } from '../PatientView';
+import type { MedicationBundle } from '../PatientView';
+import { submitToREMS } from '../submitToREMS';
+import { getStatus } from './etasuStatus/getStatus';
 
 // Adding in cards
 import { CdsHooksCards } from './cdsHooksCards/CdsHooksCards';
@@ -62,22 +64,6 @@ interface MedReqDropDownProps {
   user: string | null;
 }
 
-export interface etasuStatus {
-  color: string;
-  display: string | undefined;
-}
-export function getStatus(etasuResource: GuidanceResponse | null | undefined): etasuStatus {
-  let color = '#0c0c0c'; // gray
-  let display;
-  if (etasuResource?.status === 'success') {
-    color = '#5cb85c'; // green
-    display = 'Approved';
-  } else if (etasuResource?.status === 'data-required') {
-    color = '#f0ad4e'; // orange
-    display = 'Pending';
-  }
-  return { color, display };
-}
 function MedReqDropDown({
   client,
   getFhirResource,

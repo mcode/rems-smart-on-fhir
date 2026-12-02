@@ -53,24 +53,6 @@ const submitPatientViewHookToAllRemsAdmins = (
   );
 };
 
-export const submitToREMS = (
-  cdsUrl: string | null,
-  cdsHook: Hook | null,
-  setHooksCards: React.Dispatch<React.SetStateAction<HooksCard[]>>
-) => {
-  if (cdsUrl) {
-    const promise = axios.post(cdsUrl, cdsHook);
-    promise.then(
-      response => {
-        setHooksCards(response.data.cards);
-      },
-      error => console.log(error)
-    );
-  } else {
-    console.error(`No defined CDS URL for '${cdsHook}'.`);
-  }
-};
-
 function PatientView(props: PatientViewProps) {
   async function getFhirResource(token: string) {
     console.log('getFhirResource: ' + token);
