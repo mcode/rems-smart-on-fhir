@@ -11,7 +11,11 @@ import {
 } from 'fhir/r4';
 import { useEffect, useState } from 'react';
 import { QuestionnaireForm } from './QuestionnaireForm';
-import fetchFhirVersion, { AdaptiveForm, AppContext } from './questionnaireUtil';
+import fetchFhirVersion, {
+  AdaptiveForm,
+  AppContext,
+  ehrStoresQuestionnaireResponses
+} from './questionnaireUtil';
 import cqlfhir from 'cql-exec-fhir';
 import Client from 'fhirclient/lib/Client';
 import {
@@ -26,6 +30,7 @@ import RemsInterface from './components/RemsInterface/RemsInterface';
 import { createRoot } from 'react-dom/client';
 import * as env from 'env-var';
 import { ValueSetDictionary } from 'cql-execution';
+import { Alert, Snackbar } from '@mui/material';
 
 interface SmartAppProps {
   standalone: boolean;
@@ -36,10 +41,18 @@ interface SmartAppProps {
 }
 export type OrderResource = DeviceRequest | MedicationRequest | ServiceRequest | MedicationDispense;
 export type LogType = 'infoClass' | 'errorClass' | 'warningClass';
-interface LogEntry {
-  content: string;
-  details?: string | null;
-  type: LogType;
+function formatErrorDetails(details: unknown): string | undefined {
+  if (details == null) return undefined;
+  if (typeof details === 'string') return details;
+  if (typeof details === 'object' && 'message' in details && typeof details.message === 'string') {
+    return details.message;
+  }
+
+  try {
+    return JSON.stringify(details) ?? 'Error details unavailable.';
+  } catch {
+    return 'Error details unavailable.';
+  }
 }
 export interface PrepopulationResults {
   [key: string]: {
@@ -97,8 +110,8 @@ export function SmartApp(props: SmartAppProps) {
   const [isFetchingArtifacts, setIsFetchingArtifacts] = useState<boolean>(false);
   const [cqlPrepopulationResults, setCqlPrepopulationResults] =
     useState<PrepopulationResults | null>(null);
-  const [errors, setErrors] = useState<LogEntry[]>([]);
-  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [launchFailed, setLaunchFailed] = useState(false);
   const [showOverlay, setShowOverlay] = useState<boolean>(false);
   const appContext: AppContext | undefined = props.appContext;
   const [specialtyRxBundle, setSpecialtyRxBundle] = useState<Bundle | null>(null);
@@ -124,13 +137,6 @@ export function SmartApp(props: SmartAppProps) {
       ehrLaunch(false);
     }
   }, []);
-  useEffect(() => {
-    // TODO: this could be redone like in original DTR to have a big fancy display for errors but I don't think it's necessary or useful.
-    // The previous version was persistent at the top of the page.  An alert gets the job done just fine.
-    errors.forEach(e => {
-      alert(e.details);
-    });
-  }, [errors]);
   // PatientId argument might not be needed
   const standaloneLaunch = (_patientId: string, response: QuestionnaireResponse) => {
     fetchFhirVersion(props.smartClient.state.serverUrl).then(fhirVersion => {
@@ -155,7 +161,7 @@ export function SmartApp(props: SmartAppProps) {
       const acCoverage = appContext?.coverage;
       const acQuestionnaire = appContext?.questionnaire;
       const acResponse = appContext?.response;
-      if (isContainedQuestionnaire && questionnaire && acOrder && acCoverage && acQuestionnaire) {
+      if (isContainedQuestionnaire && questionnaire && acOrder && acQuestionnaire) {
         // TODO: This is a workaround for getting adaptive forms to work
         // in its current form, adaptive forms do not operate with the
         // package operation
@@ -163,44 +169,55 @@ export function SmartApp(props: SmartAppProps) {
         setIsFetchingArtifacts(true);
         setReloadQuestionnaire(reloadQuestionnaire);
         fetchResourcesAndExecuteCql(acOrder, acCoverage, acQuestionnaire, questionnaire);
-      } else if (acOrder && acCoverage && !acQuestionnaire && !acResponse) {
-        searchByOrder(acOrder, smart).then(res => {
-          // TODO: Don't know how to deal with multiple QRs
-          // Let user pick with a UI?  Force orders to
-          // uniquely identify QRs?
-          // for now just pick the first one
-          if (res[0].resource) {
-            const qResponse = res[0].resource as QuestionnaireResponse;
-            const responseQuestionnaire = qResponse.questionnaire;
-            setResponse(qResponse);
-            if (responseQuestionnaire) {
-              fetchResourcesAndExecuteCql(acOrder, acCoverage, responseQuestionnaire);
+      } else if (acOrder && !acQuestionnaire && !acResponse) {
+        if (!ehrStoresQuestionnaireResponses()) {
+          reportLaunchFailure(
+            'This launch requires a questionnaire URL or a saved response reference.'
+          );
+          return;
+        }
+        searchByOrder(acOrder, smart)
+          .then(res => {
+            const qResponse = res[0]?.resource;
+            if (qResponse?.resourceType !== 'QuestionnaireResponse' || !qResponse.questionnaire) {
+              reportLaunchFailure('No saved questionnaire was found for this order.');
+              return;
             }
-          }
-        });
+            setResponse(qResponse);
+            fetchResourcesAndExecuteCql(acOrder, acCoverage, qResponse.questionnaire);
+          })
+          .catch(error => reportLaunchFailure(error));
       } else if (acResponse) {
         // start relaunch
         // TODO: could potentially pass order to this function and avoid
         // needing to search the QR context extension for it
         // which would also support QRs without the extension.
-        fetchFromQuestionnaireResponse(acResponse, smart).then(relaunchContext => {
-          setResponse(relaunchContext.response);
-          if (relaunchContext.order && relaunchContext.coverage && relaunchContext.questionnaire) {
-            fetchResourcesAndExecuteCql(
-              relaunchContext.order,
-              relaunchContext.coverage,
-              relaunchContext.questionnaire
-            );
-          }
-        });
-      } else if (acQuestionnaire && acOrder && acCoverage) {
+        fetchFromQuestionnaireResponse(acResponse, smart)
+          .then(relaunchContext => {
+            setResponse(relaunchContext.response);
+            const order = relaunchContext.order ?? acOrder;
+            const questionnaireUrl = relaunchContext.questionnaire ?? acQuestionnaire;
+            if (order && questionnaireUrl) {
+              fetchResourcesAndExecuteCql(
+                order,
+                relaunchContext.coverage ?? acCoverage,
+                questionnaireUrl
+              );
+            } else {
+              reportLaunchFailure(
+                'The saved response is missing an order or questionnaire reference.'
+              );
+            }
+          })
+          .catch(error => reportLaunchFailure(error));
+      } else if (acQuestionnaire && acOrder) {
         consoleLog('fetching artifacts', 'infoClass');
         setIsFetchingArtifacts(true);
         const reloadQuestionnaire = questionnaire !== undefined;
         setReloadQuestionnaire(reloadQuestionnaire);
         fetchResourcesAndExecuteCql(acOrder, acCoverage, acQuestionnaire);
       } else {
-        alert('invalid app context');
+        reportLaunchFailure('The launch context is missing an order or questionnaire.');
       }
     }
   };
@@ -356,16 +373,16 @@ export function SmartApp(props: SmartAppProps) {
 
   const fetchResourcesAndExecuteCql = (
     order: string,
-    coverage: string,
+    coverage: string | null | undefined,
     questionnaire: string,
     containedQuestionnaire?: Questionnaire
   ) => {
     setQuestionnaireUrl(questionnaire);
 
-    fetchFhirVersion(smart.state.serverUrl).then(fhirVersion => {
+    const fetchAndPrefill = fetchFhirVersion(smart.state.serverUrl).then(fhirVersion => {
       FHIR_VERSION = fhirVersion;
 
-      fetchArtifactsOperation(
+      return fetchArtifactsOperation(
         order,
         coverage,
         questionnaire,
@@ -398,8 +415,8 @@ export function SmartApp(props: SmartAppProps) {
             );
           }
           // execute for each main library
-          return Promise.all(
-            artifacts.mainLibraryElms.map(mainLibraryElm => {
+          return Promise.allSettled(
+            artifacts.mainLibraryElms.map(async mainLibraryElm => {
               let parameterObj: ParameterObject = {};
               if (orderResourceArtifact) {
                 if (orderResourceArtifact.resourceType === 'DeviceRequest') {
@@ -470,9 +487,16 @@ export function SmartApp(props: SmartAppProps) {
           // Collect all library results into a single bundle
           const allLibrariesResults: PrepopulationResults = {};
           let fullBundle: Bundle | undefined = undefined;
-          cqlResults.forEach(libraryResult => {
+          cqlResults.forEach(result => {
+            if (result.status === 'rejected') {
+              consoleLog('Could not prefill the questionnaire', 'errorClass', result.reason);
+              return;
+            }
+            const libraryResult = result.value;
             // add results to hash indexed by library name
-            allLibrariesResults[libraryResult.libraryName] = libraryResult.elmResults;
+            if (libraryResult.elmResults) {
+              allLibrariesResults[libraryResult.libraryName] = libraryResult.elmResults;
+            }
 
             if (!fullBundle) {
               fullBundle = libraryResult.bundle;
@@ -505,6 +529,7 @@ export function SmartApp(props: SmartAppProps) {
           setIsFetchingArtifacts(false);
         });
     });
+    fetchAndPrefill.catch(reportLaunchFailure);
   };
   // fill the valueSetDB in executionInputs with the required ValueSets from their artifact source
   const fillValueSetDB = (executionInputs: ExecutionInputs, artifacts: ReturnValue) => {
@@ -610,21 +635,24 @@ export function SmartApp(props: SmartAppProps) {
       return cqlfhir.FHIRWrapper.FHIRv400();
     }
   };
-  const consoleLog = (content: string, type: LogType, details: string | null = null) => {
+  const consoleLog = (content: string, type: LogType, details?: unknown) => {
     if (details == null) {
       console.log(content, type);
     } else {
       console.log(content, type, details);
     }
-    const jsonContent: LogEntry = {
-      content,
-      details,
-      type
-    };
-    setLogs([...logs, jsonContent]);
     if (type === 'errorClass') {
-      setErrors([...errors, jsonContent]);
+      const formattedDetails = formatErrorDetails(details);
+      setErrors(current => [
+        ...current,
+        formattedDetails ? `${content}: ${formattedDetails}` : content
+      ]);
     }
+  };
+  const reportLaunchFailure = (error: unknown) => {
+    consoleLog('Could not load the questionnaire', 'errorClass', error);
+    setIsFetchingArtifacts(false);
+    setLaunchFailed(true);
   };
   const renderButtons = (ref: Element) => {
     const element = (
@@ -673,13 +701,13 @@ export function SmartApp(props: SmartAppProps) {
     const root = createRoot(ref);
     root.render(element);
   };
-  // render
+  let content;
   if (
     (questionnaire && cqlPrepopulationResults) ||
     (questionnaire && response && props.standalone) ||
     (questionnaire && isAdaptiveFormWithoutExtension)
   ) {
-    return isFetchingArtifacts ? (
+    content = isFetchingArtifacts ? (
       <div> Fetching resources ... </div>
     ) : (
       <div className="App">
@@ -726,12 +754,27 @@ export function SmartApp(props: SmartAppProps) {
       </div>
     );
   } else if (props.standalone) {
-    return <PatientSelect smart={smart} callback={standaloneLaunch} />;
+    content = <PatientSelect smart={smart} callback={standaloneLaunch} />;
   } else {
-    return (
+    content = (
       <div className="App">
-        <h1>Loading...</h1>
+        <h1>{launchFailed ? 'Questionnaire unavailable' : 'Loading...'}</h1>
       </div>
     );
   }
+
+  return (
+    <>
+      {content}
+      <Snackbar open={errors.length > 0}>
+        <Alert
+          severity="error"
+          onClose={() => setErrors(current => current.slice(1))}
+          sx={{ overflowWrap: 'anywhere', maxWidth: 'min(36rem, 90vw)' }}
+        >
+          {errors[0]}
+        </Alert>
+      </Snackbar>
+    </>
+  );
 }

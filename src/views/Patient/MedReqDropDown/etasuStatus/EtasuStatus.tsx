@@ -15,7 +15,7 @@ import { GuidanceResponse, Parameters, ParametersParameter } from 'fhir/r4';
 import { useState, useEffect } from 'react';
 
 import './EtasuStatus.css';
-import { getStatus } from '../MedReqDropDown';
+import { getStatus } from './getStatus';
 
 interface EtasuStatusProps {
   callback: () => void;

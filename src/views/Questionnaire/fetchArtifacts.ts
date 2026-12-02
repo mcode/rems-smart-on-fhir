@@ -36,10 +36,10 @@ interface RelaunchContext {
 }
 function fetchArtifactsOperation(
   order: string,
-  coverage: string,
+  coverage: string | null | undefined,
   questionnaire: string,
   smart: Client,
-  consoleLog: (a: string, b: LogType, c?: string | null) => void,
+  consoleLog: (a: string, b: LogType, c?: unknown) => void,
   containedQuestionnaire?: Questionnaire
 ) {
   // fetch from operation
@@ -59,10 +59,9 @@ function fetchArtifactsOperation(
     // handles errors from api calls
     function handleFetchErrors(response: Response) {
       if (!response.ok) {
-        const msg = 'Failure when fetching resource';
-        const details = `${msg}: ${response.url}: the server responded with a status of ${response.status} (${response.statusText})`;
-        consoleLog(msg, 'errorClass', details);
-        reject(msg);
+        throw new Error(
+          `Questionnaire package request failed (${response.status} ${response.statusText}).`
+        );
       }
       return response;
     }
@@ -88,36 +87,38 @@ function fetchArtifactsOperation(
           })
           .then((result: Parameters) => {
             // TODO: Handle multiple questionnaires
-            const bundle = result.parameter?.[0].resource;
-            if (bundle && bundle.resourceType == 'Bundle' && bundle.entry) {
-              const bundleEntries = bundle.entry;
-              let questionnaire: Questionnaire | undefined;
-              if (containedQuestionnaire) {
-                retVal.questionnaire = containedQuestionnaire;
-                questionnaire = containedQuestionnaire;
-              } else {
-                questionnaire = bundleEntries.find(
-                  e => e.resource?.resourceType === 'Questionnaire'
-                )?.resource as Questionnaire;
-                if (questionnaire) {
-                  // annoying but type needs to be checked again to satisfy ts
-                  retVal.questionnaire = questionnaire;
-                }
-              }
-              retVal.isAdaptiveFormWithoutExtension =
-                questionnaire.extension && questionnaire.extension.length > 0;
-              findQuestionnaireEmbeddedCql(questionnaire.item);
-              searchBundle(questionnaire, bundleEntries);
-              console.log(retVal);
-              resolve(retVal);
+            const bundle = result.parameter?.[0]?.resource;
+            if (bundle?.resourceType !== 'Bundle' || !bundle.entry) {
+              throw new Error('The questionnaire package did not contain a Bundle.');
             }
-          });
+
+            const questionnaire =
+              containedQuestionnaire ??
+              bundle.entry.find(entry => entry.resource?.resourceType === 'Questionnaire')
+                ?.resource;
+            if (questionnaire?.resourceType !== 'Questionnaire') {
+              throw new Error('The questionnaire package did not contain a Questionnaire.');
+            }
+
+            retVal.questionnaire = questionnaire;
+            retVal.isAdaptiveFormWithoutExtension =
+              questionnaire.extension && questionnaire.extension.length > 0;
+            try {
+              findQuestionnaireEmbeddedCql(questionnaire.item);
+              searchBundle(questionnaire, bundle.entry);
+            } catch (error) {
+              consoleLog('Could not read questionnaire prefill data', 'errorClass', error);
+            }
+            resolve(retVal);
+          })
+          .catch(reject);
       };
 
       // Try to fetch coverage
-      if (coverage) {
+      const coverageReference = coverage?.trim();
+      if (coverageReference && coverageReference !== 'undefined') {
         smart
-          .request(coverage)
+          .request(coverageReference)
           .then(coverageResource => {
             console.log('Successfully fetched coverage');
             parameters.parameter?.push({ name: 'coverage', resource: coverageResource });
@@ -144,9 +145,9 @@ function fetchArtifactsOperation(
         bundle.forEach(entry => {
           const resource = entry.resource;
           if (resource && resource.resourceType === 'Library' && resource.content) {
-            const base64elmData = resource.content.filter(
+            const base64elmData = resource.content.find(
               c => c.contentType == 'application/elm+json'
-            )[0].data;
+            )?.data;
             // parse the json string
             if (base64elmData) {
               const elm = JSON.parse(Buffer.from(base64elmData, 'base64').toString());
@@ -227,9 +228,7 @@ function fetchArtifactsOperation(
     }
 
     if (isRequestReference(order)) {
-      smart.request(order).then(orderResource => {
-        completeOperation(orderResource);
-      });
+      smart.request(order).then(completeOperation).catch(reject);
     } else {
       const orderResource = JSON.parse(order);
       completeOperation(orderResource);
@@ -258,10 +257,17 @@ function fetchFromQuestionnaireResponse(response: string, smart: Client) {
               ext.url === 'http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/context'
           );
           extensions.forEach((ext: Extension) => {
-            if (ext.valueReference?.type === 'Coverage') {
-              relaunchContext.coverage = ext.valueReference.reference;
-            } else {
-              relaunchContext.order = ext.valueReference?.reference;
+            const reference = ext.valueReference?.reference;
+            const type = ext.valueReference?.type;
+            if (!reference) return;
+            if (
+              type === 'Coverage' ||
+              type?.endsWith('/Coverage') ||
+              reference.startsWith('Coverage/')
+            ) {
+              relaunchContext.coverage = reference;
+            } else if (isRequestReference(reference)) {
+              relaunchContext.order = reference;
             }
           });
         }
@@ -271,7 +277,7 @@ function fetchFromQuestionnaireResponse(response: string, smart: Client) {
   });
 }
 
-function searchByOrder(order: string, smart: Client) {
+async function searchByOrder(order: string, smart: Client): Promise<BundleEntry[]> {
   let requestId: string;
   if (isRequestReference(order)) {
     requestId = order;
@@ -279,16 +285,8 @@ function searchByOrder(order: string, smart: Client) {
     const orderResource = JSON.parse(order.replace(/\\/g, ''));
     requestId = `${orderResource.resourceType}/${orderResource.id}`;
   }
-  return new Promise<BundleEntry[]>(function (resolve, reject) {
-    smart
-      .request(`QuestionnaireResponse?context=${requestId}`)
-      .then((res: Bundle) => {
-        if (res.entry) {
-          resolve(res.entry);
-        }
-      })
-      .catch(e => reject(e));
-  });
+  const response: Bundle = await smart.request(`QuestionnaireResponse?context=${requestId}`);
+  return response.entry ?? [];
 }
 
 export { fetchArtifactsOperation, fetchFromQuestionnaireResponse, searchByOrder };

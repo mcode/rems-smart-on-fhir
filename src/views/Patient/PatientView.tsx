@@ -21,6 +21,7 @@ import axios from 'axios';
 import PatientViewHook from '../../cds-hooks/resources/PatientView';
 import { hydrate } from '../../cds-hooks/prefetch/PrefetchHydrator';
 import { getCdsUrlsForPatientViewHook } from '../../util/util';
+import * as env from 'env-var';
 
 interface PatientViewProps {
   client: Client;
@@ -50,24 +51,6 @@ const submitPatientViewHookToAllRemsAdmins = (
     },
     error => console.log(error)
   );
-};
-
-export const submitToREMS = (
-  cdsUrl: string | null,
-  cdsHook: Hook | null,
-  setHooksCards: React.Dispatch<React.SetStateAction<HooksCard[]>>
-) => {
-  if (cdsUrl) {
-    const promise = axios.post(cdsUrl, cdsHook);
-    promise.then(
-      response => {
-        setHooksCards(response.data.cards);
-      },
-      error => console.log(error)
-    );
-  } else {
-    console.error(`No defined CDS URL for '${cdsHook}'.`);
-  }
 };
 
 function PatientView(props: PatientViewProps) {
@@ -142,39 +125,19 @@ function PatientView(props: PatientViewProps) {
         flat: true
       })
       .then((result: MedicationBundle) => {
-        result.data.forEach(e => {
-          if (e?.resourceType === 'MedicationRequest') {
-            if (e?.medicationReference) {
-              const medicationReference = e?.medicationReference?.reference;
-
-              if (medicationReference) {
-                // find the matching medication in the references
-                const medication = result?.references?.[medicationReference];
-
-                if (medication) {
-                  const code = medication?.code?.coding?.[0];
-
-                  if (code) {
-                    // add the reference as a contained resource to the request
-                    if (!e?.contained) {
-                      e.contained = [];
-                      e.contained.push(medication);
-                    } else {
-                      // only add to contained if not already in there
-                      let found = false;
-                      e?.contained.forEach(c => {
-                        if (c.id === medication.id) {
-                          found = true;
-                        }
-                      });
-                      if (!found) {
-                        e?.contained.push(medication);
-                      }
-                    }
-                  }
-                }
-              }
-            }
+        const epicQueries = env.get('REACT_APP_EPIC_SUPPORTED_QUERIES').asBool();
+        result.data.forEach(request => {
+          const reference = request?.medicationReference?.reference;
+          const medication = reference ? result.references?.[reference] : undefined;
+          if (
+            request?.resourceType === 'MedicationRequest' &&
+            medication?.resourceType === 'Medication' &&
+            (epicQueries || medication.code?.coding?.[0]) &&
+            !request.contained?.some(
+              resource => resource.resourceType === 'Medication' && resource.id === medication.id
+            )
+          ) {
+            (request.contained ??= []).push(medication);
           }
         });
 

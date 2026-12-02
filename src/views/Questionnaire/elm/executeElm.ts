@@ -4,53 +4,51 @@ import buildPopulatedResourceBundle from './buildPopulatedResourceBundle';
 import Client from 'fhirclient/lib/Client';
 import { ExecutionInputs, LogType, OrderResource } from '../SmartApp';
 import { Bundle, Library } from 'fhir/r4';
+import * as env from 'env-var';
 export interface ExecutionOutput {
   libraryName: string;
   bundle: Bundle;
-  elmResults: PatientResults;
+  elmResults?: PatientResults;
 }
-function executeElm(
+async function executeElm(
   smart: Client,
   fhirVersion: string,
   request: OrderResource | null | undefined,
   executionInputs: ExecutionInputs,
-  consoleLog: (a: string, b: LogType, c?: string | null) => void
-) {
-  return new Promise<ExecutionOutput>(function (resolve, reject) {
-    console.log('about to executeElm()');
-    const patientSource = getPatientSource(fhirVersion);
-    const neededResourcesFromLibrary = retrieveNeededResources(
-      executionInputs.mainLibraryMaps?.get(executionInputs.elm.library.identifier.id)
-    );
-    //compareElmAndLibraryOutput(executionInputs, neededResourcesFromLibrary);
-    consoleLog('need to fetch resources', 'infoClass');
-    console.log('We need to fetch these resources:', neededResourcesFromLibrary);
-    if (request && patientSource) {
-      buildPopulatedResourceBundle(
-        smart,
-        neededResourcesFromLibrary,
-        fhirVersion,
-        request,
-        consoleLog
-      )
-        .then(function (resourceBundle) {
-          console.log('Fetched resources are in this bundle:', resourceBundle);
-          patientSource.loadBundles([resourceBundle]);
-          const elmResults = executeElmAgainstPatientSource(executionInputs, patientSource);
-          elmResults.then(output => {
-            const results: ExecutionOutput = {
-              libraryName: executionInputs.elm.library.identifier.id,
-              bundle: resourceBundle,
-              elmResults: output
-            };
-            resolve(results);
-          });
-        })
-        .catch(function (err) {
-          reject(err);
-        });
-    }
-  });
+  consoleLog: (a: string, b: LogType, c?: unknown) => void
+): Promise<ExecutionOutput> {
+  const patientSource = getPatientSource(fhirVersion);
+  if (!request || !patientSource) {
+    throw new Error('Prefill requires an order and a supported FHIR version.');
+  }
+
+  const libraryName = executionInputs.elm.library.identifier.id;
+  const neededResources = retrieveNeededResources(
+    executionInputs.mainLibraryMaps?.get(libraryName)
+  );
+  // The Epic REMS submission includes the prescriber even when the form only prefills pharmacy data.
+  if (
+    env.get('REACT_APP_EPIC_SUPPORTED_QUERIES').asBool() &&
+    !neededResources.includes('Practitioner')
+  ) {
+    neededResources.push('Practitioner');
+  }
+  consoleLog('need to fetch resources', 'infoClass');
+  const bundle = await buildPopulatedResourceBundle(
+    smart,
+    neededResources,
+    fhirVersion,
+    request,
+    consoleLog
+  );
+  try {
+    patientSource.loadBundles([bundle]);
+    const elmResults = await executeElmAgainstPatientSource(executionInputs, patientSource);
+    return { libraryName, bundle, elmResults };
+  } catch (error) {
+    consoleLog(`Could not prefill from ${libraryName}`, 'errorClass', error);
+    return { libraryName, bundle };
+  }
 }
 
 // Method for debug

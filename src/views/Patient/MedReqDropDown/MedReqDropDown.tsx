@@ -32,10 +32,15 @@ import example from '../../../cds-hooks/prefetch/exampleHookService.json'; // TO
 import { hydrate } from '../../../cds-hooks/prefetch/PrefetchHydrator';
 import { Hook, Card as HooksCard, OrderSelectHook } from '../../../cds-hooks/resources/HookTypes';
 import OrderSelect from '../../../cds-hooks/resources/OrderSelect';
-import { getDrugCodeFromMedicationRequest } from '../../Questionnaire/questionnaireUtil';
+import {
+  getDrugCodeFromMedicationRequest,
+  getMedicationRequestLabel
+} from '../../Questionnaire/questionnaireUtil';
 import './MedReqDropDown.css';
 import * as env from 'env-var';
-import { MedicationBundle, submitToREMS } from '../PatientView';
+import type { MedicationBundle } from '../PatientView';
+import { submitToREMS } from '../submitToREMS';
+import { getStatus } from './etasuStatus/getStatus';
 
 // Adding in cards
 import { CdsHooksCards } from './cdsHooksCards/CdsHooksCards';
@@ -59,22 +64,6 @@ interface MedReqDropDownProps {
   user: string | null;
 }
 
-export interface etasuStatus {
-  color: string;
-  display: string | undefined;
-}
-export function getStatus(etasuResource: GuidanceResponse | null | undefined): etasuStatus {
-  let color = '#0c0c0c'; // gray
-  let display;
-  if (etasuResource?.status === 'success') {
-    color = '#5cb85c'; // green
-    display = 'Approved';
-  } else if (etasuResource?.status === 'data-required') {
-    color = '#f0ad4e'; // orange
-    display = 'Pending';
-  }
-  return { color, display };
-}
 function MedReqDropDown({
   client,
   getFhirResource,
@@ -146,11 +135,7 @@ function MedReqDropDown({
 
   useEffect(() => {
     if (selectedMedicationCard) {
-      const medName =
-        getDrugCodeFromMedicationRequest(selectedMedicationCard)?.display?.split(' ')[0];
-      if (medName) {
-        setMedicationName(medName);
-      }
+      setMedicationName(getMedicationRequestLabel(selectedMedicationCard)?.split(' ')[0] ?? '');
       setSelectedMedicationCardBundleEntry({ resource: selectedMedicationCard });
     }
   }, [selectedMedicationCard]);
@@ -368,7 +353,7 @@ function MedReqDropDown({
                     {medicationBundle ? (
                       medicationBundle.data.map(medications => (
                         <MenuItem key={medications.id} value={medications.id}>
-                          {getDrugCodeFromMedicationRequest(medications)?.display}
+                          {getMedicationRequestLabel(medications)}
                         </MenuItem>
                       ))
                     ) : (
@@ -400,7 +385,7 @@ function MedReqDropDown({
                         color="white"
                         textAlign="center"
                       >
-                        {getDrugCodeFromMedicationRequest(selectedMedicationCard)?.display}
+                        {getMedicationRequestLabel(selectedMedicationCard)}
                       </Typography>
                     </Grid>
                     <Grid
