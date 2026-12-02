@@ -1,6 +1,6 @@
 import { MedicationRequest } from 'fhir/r4';
 import { SupportedHooks } from '../cds-hooks/resources/HookTypes';
-import { getDrugCodeableConceptFromMedicationRequest } from '../views/Questionnaire/questionnaireUtil';
+import { getDrugCodeFromMedicationRequest } from '../views/Questionnaire/questionnaireUtil';
 import { medicationRequestToRemsAdmins } from './data';
 import env from '#env';
 
@@ -13,9 +13,8 @@ const getMedicationSpecificRemsAdminUrl = (
     return null;
   }
 
-  const codeableConcept = getDrugCodeableConceptFromMedicationRequest(request);
-  const display = codeableConcept?.coding?.[0]?.display;
-  const rxnorm = codeableConcept?.coding?.[0]?.code;
+  const coding = getDrugCodeFromMedicationRequest(request);
+  const rxnorm = coding?.code;
 
   if (!rxnorm) {
     console.log("ERROR: unknown MedicationRequest code: '", rxnorm);
@@ -42,7 +41,7 @@ const getMedicationSpecificRemsAdminUrl = (
   const cdsUrl = setting?.hookEndpoints.find(endpoint => endpoint.hook === hook);
 
   if (!cdsUrl) {
-    console.log(`Medication ${display} is not a REMS medication`);
+    console.log(`Medication ${coding?.display || rxnorm} is not a REMS medication`);
     return null;
   }
 

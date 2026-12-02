@@ -33,6 +33,7 @@ import {
   retrieveQuestions,
   searchQuestionnaire,
   getDrugCodeableConceptFromMedicationRequest,
+  ehrStoresQuestionnaireResponses,
   AdaptiveForm
 } from './questionnaireUtil';
 import './QuestionnaireForm.css';
@@ -243,6 +244,7 @@ export function QuestionnaireForm(props: QuestionnaireProps) {
   const [patient, setPatient] = useState<Patient | undefined>(undefined);
   const LForms = window.LForms;
   const questionnaireFormId = `formContainer-${props.questionnaireForm.id}-${props.tabIndex}`;
+  const ehrCanStoreResponses = ehrStoresQuestionnaireResponses();
 
   useEffect(() => {
     const patientId = getPatient();
@@ -838,6 +840,8 @@ export function QuestionnaireForm(props: QuestionnaireProps) {
   };
 
   const loadPreviousForm = (showError = true) => {
+    if (!ehrCanStoreResponses) return;
+
     // search for any QuestionnaireResponses
     const questionnaireResponseUrl = getRetrieveSaveQuestionnaireUrl();
     console.log('Using URL ' + questionnaireResponseUrl);
@@ -1212,17 +1216,16 @@ export function QuestionnaireForm(props: QuestionnaireProps) {
       return (
         <>
           <Stack className="submit-button-panel" direction="row" spacing={1}>
-            <Button variant="outlined" onClick={() => loadPreviousForm()}>
-              Load Previous Form
-            </Button>
-            <Button
-              variant="outlined"
-              onClick={() => {
-                outputResponse('in-progress');
-              }}
-            >
-              Save to EHR
-            </Button>
+            {ehrCanStoreResponses && (
+              <>
+                <Button variant="outlined" onClick={() => loadPreviousForm()}>
+                  Load Previous Form
+                </Button>
+                <Button variant="outlined" onClick={() => outputResponse('in-progress')}>
+                  Save to EHR
+                </Button>
+              </>
+            )}
             <Tooltip title={getMissingFieldsTooltip()}>
               <span>
                 <Button
@@ -1260,12 +1263,12 @@ export function QuestionnaireForm(props: QuestionnaireProps) {
       } else {
         return (
           <Stack className="submit-button-panel">
-            {isAdaptiveFormWithoutItem() && (
+            {ehrCanStoreResponses && isAdaptiveFormWithoutItem() && (
               <Button variant="outlined" onClick={() => loadPreviousForm()}>
                 Load Previous Form
               </Button>
             )}
-            {isAdaptiveFormWithItem() && (
+            {ehrCanStoreResponses && isAdaptiveFormWithItem() && (
               <Button
                 variant="outlined"
                 onClick={() => {
@@ -1346,9 +1349,7 @@ export function QuestionnaireForm(props: QuestionnaireProps) {
     };
     addAuthorToResponse(qr, getPractitioner());
 
-    qr.questionnaire = props.appContext?.questionnaire
-      ? props.appContext?.questionnaire
-      : props.response?.questionnaire; // questionnaire from response
+    qr.questionnaire = props.questionnaireUrl ?? props.response?.questionnaire;
     console.log('GetQuestionnaireResponse final QuestionnaireResponse: ', qr);
 
     const request = props.request;
@@ -1406,6 +1407,8 @@ export function QuestionnaireForm(props: QuestionnaireProps) {
     questionnaireResponse: QuestionnaireResponseSmart,
     showPopup: boolean | undefined
   ) => {
+    if (!ehrCanStoreResponses) return;
+
     // send the QuestionnaireResponse to the EHR FHIR server
     const questionnaireUrl = sessionStorage['serviceUri'] + '/QuestionnaireResponse';
     console.log('Storing QuestionnaireResponse to: ' + questionnaireUrl);

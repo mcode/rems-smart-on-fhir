@@ -11,14 +11,56 @@ const getPerformer = (request: OrderResource): string | undefined => {
   if (request.resourceType === 'DeviceRequest') {
     return request.performer?.reference;
   } else if (request.resourceType === 'ServiceRequest') {
-    return request.performer?.[0].reference;
+    return request.performer?.[0]?.reference;
   } else if (request.resourceType === 'MedicationRequest') {
     return request.requester?.reference;
   } else if (request.resourceType === 'MedicationDispense') {
-    return request.performer?.[0].actor.reference;
+    return request.performer?.[0]?.actor.reference;
   }
   return undefined;
 };
+
+function getLocalPharmacyReference(smart: Client, reference?: string) {
+  const base = `${smart.state.serverUrl.replace(/\/+$/, '')}/`;
+  const path = reference?.startsWith(base) ? reference.slice(base.length) : reference;
+  return path &&
+    /^(HealthcareService|Organization|Location)\/(?!\.{1,2}$)[A-Za-z0-9.-]{1,64}$/.test(path)
+    ? path
+    : undefined;
+}
+
+async function fetchPharmacyResources(
+  smart: Client,
+  request: OrderResource
+): Promise<{ resources: FhirResource[]; error?: Error }> {
+  const performer =
+    request.resourceType === 'MedicationRequest' ? request.dispenseRequest?.performer : undefined;
+  const reference = getLocalPharmacyReference(smart, performer?.reference);
+  if (!reference || reference.startsWith('Location/')) {
+    return { resources: [] };
+  }
+
+  const pharmacy = await smart.request<FhirResource>(reference);
+  if (pharmacy?.resourceType !== 'HealthcareService') {
+    return { resources: pharmacy?.resourceType === 'Organization' ? [pharmacy] : [] };
+  }
+
+  const references = [
+    pharmacy.providedBy?.reference,
+    ...(pharmacy.location ?? []).map(location => location.reference)
+  ];
+  const related = await Promise.allSettled(
+    references.flatMap(reference => {
+      const path = getLocalPharmacyReference(smart, reference);
+      return path ? [smart.request<FhirResource>(path)] : [];
+    })
+  );
+  const resources = related.flatMap(result =>
+    result.status === 'fulfilled' ? [result.value] : []
+  );
+  const failure = related.find(result => result.status === 'rejected');
+  return { resources: [pharmacy, ...resources], error: failure?.reason };
+}
 
 function doSearch(
   smart: Client,
@@ -27,14 +69,67 @@ function doSearch(
   request: OrderResource,
   callback: (n: FhirResource[] | null, e?: Error) => void
 ) {
+  const epicQueries = env.get('REACT_APP_EPIC_SUPPORTED_QUERIES').asBool();
+  if (epicQueries && type === 'MedicationStatement') {
+    callback([]);
+    return;
+  }
+
   const q: Queries = {};
   let usePatient = true;
   // setup the query for Practitioner and Coverage
   // TODO - handle other resource not associated with Patient?
   const performer = getPerformer(request);
+  const practitionerId = performer?.match(/(?:^|\/)Practitioner\/([^/]+)/)?.[1];
   switch (type) {
+    case 'HealthcareService':
+      // Pharmacy is selected by the order, rather than by a patient search.
+      fetchPharmacyResources(smart, request).then(
+        ({ resources, error }) => callback(resources, error),
+        processError(smart, callback)
+      );
+      return;
     case 'PractitionerRole':
     case 'Practitioner':
+      usePatient = false;
+      if (epicQueries) {
+        if (type === 'PractitionerRole') {
+          if (!practitionerId) {
+            callback([]);
+            return;
+          }
+          smart
+            .request(`PractitionerRole?practitioner=${practitionerId}`, {
+              resolveReferences: ['location', 'organization'],
+              flat: true,
+              graph: false
+            })
+            .then(
+              result => {
+                const roles: FhirResource[] = result?.data ?? [];
+                const references: Record<string, FhirResource> = result?.references ?? {};
+                callback([...roles, ...Object.values(references)]);
+              },
+              processError(smart, callback)
+            );
+          return;
+        }
+
+        if (performer?.includes('PractitionerRole/')) {
+          smart.request(performer, { resolveReferences: 'practitioner', flat: true }).then(
+            result => {
+              const practitioner = result?.practitioner;
+              callback(practitioner?.resourceType === 'Practitioner' ? [practitioner] : []);
+            },
+            processError(smart, callback)
+          );
+          return;
+        }
+
+        q._id = practitionerId ?? '';
+        break;
+      }
+
       q._id = performer || '';
       if (type === 'PractitionerRole') {
         smart
@@ -55,7 +150,7 @@ function doSearch(
               }
               callback(finalResult);
             }
-          });
+          }, console.error);
       } else if (performer) {
         if (performer.includes('PractitionerRole')) {
           q._id = ''; // Not implemented
@@ -67,10 +162,9 @@ function doSearch(
             request.performer = { reference: 'Practitioner/' + result.practitioner.id };
             callback([result.practitioner]);
           }
-        });
+        }, console.error);
       }
 
-      usePatient = false;
       console.log(q._id);
       break;
     case 'Coverage':
@@ -127,12 +221,12 @@ function doSearch(
             }
             callback(finalResult);
           }
-        });
+        }, console.error);
       break;
   }
 
   // If this is for Epic, there are some specific modifications needed for the queries to work properly
-  if (env.get('REACT_APP_EPIC_SUPPORTED_QUERIES').asBool()) {
+  if (epicQueries) {
     switch (type) {
       case 'Observation':
         // Epic requires you to specify a category or code search parameter, so search on all categories
@@ -152,10 +246,6 @@ function doSearch(
         q.status = ['active', 'completed', 'stopped', 'on-hold', 'draft', 'entered-in-error'].join(
           ','
         );
-        break;
-      case 'MedicationStatement':
-        // Epic returns only active meds by default, so we need to specifically ask for other types
-        q.status = ['active', 'completed', 'intended', 'entered-in-error'].join(',');
         break;
       default:
       //nothing
@@ -225,7 +315,7 @@ function buildPopulatedResourceBundle(
   neededResources: string[],
   fhirVersion: string,
   request: OrderResource,
-  consoleLog: (a: string, b: LogType, c?: string | null) => void
+  consoleLog: (a: string, b: LogType, c?: unknown) => void
 ) {
   return new Promise<Bundle>(function (resolve, reject) {
     console.log('waiting for patient');
@@ -250,14 +340,7 @@ function buildPopulatedResourceBundle(
                 entryResources.push(...results);
               }
               if (error) {
-                if (error.message.includes('OperationOutcome')) {
-                  const splitError = error.message.split('{');
-                  splitError[0] = '';
-                  const newError = splitError.join('{');
-                  consoleLog('Error fetching resource', 'errorClass', JSON.parse(newError));
-                } else {
-                  consoleLog('Error fetching resource', 'errorClass', error.message);
-                }
+                consoleLog(`Error fetching ${r}`, 'errorClass', error);
               }
               readResources(neededResources, callback);
             });
@@ -279,7 +362,6 @@ function buildPopulatedResourceBundle(
         });
       },
       error => {
-        consoleLog('error: ' + error, 'errorClass', `failed to fetch patient ${smart.patient.id}`);
         console.log(error);
         reject(error);
       }
