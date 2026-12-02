@@ -7,12 +7,17 @@ import {
   QuestionnaireResponseItem,
   ServiceRequest
 } from 'fhir/r4';
+import * as env from 'env-var';
 
 export interface AppContext {
   questionnaire?: string;
   response?: string;
   order?: string;
   coverage?: string;
+}
+
+export function ehrStoresQuestionnaireResponses() {
+  return env.get('REACT_APP_EHR_STORES_QUESTIONNAIRE_RESPONSES').default('true').asBool();
 }
 
 export type AdaptiveForm =
@@ -165,34 +170,44 @@ export function buildFhirUrl(reference: string, fhirPrefix: string, fhirVersion:
 export function getDrugCodeableConceptFromMedicationRequest(
   medicationRequest: MedicationRequest | undefined
 ) {
-  if (medicationRequest) {
-    if (medicationRequest?.medicationCodeableConcept) {
-      console.log('Get Medication code from CodeableConcept');
-      return medicationRequest?.medicationCodeableConcept;
-    } else if (medicationRequest?.medicationReference) {
-      const reference = medicationRequest?.medicationReference;
-      let coding = undefined;
-      medicationRequest?.contained?.every(e => {
-        if (e.resourceType + '/' + e.id === reference.reference) {
-          if (e.resourceType === 'Medication') {
-            console.log('Get Medication code from contained resource');
-            coding = e.code;
-          }
-        }
-      });
-      return coding;
-    }
+  if (medicationRequest?.medicationCodeableConcept) {
+    return medicationRequest.medicationCodeableConcept;
   }
-  return undefined;
+
+  const reference = medicationRequest?.medicationReference?.reference;
+  if (!reference) return undefined;
+
+  const medicationId = reference.startsWith('#')
+    ? reference.slice(1)
+    : reference.match(/(?:^|\/)Medication\/([^/]+)(?:\/_history\/[^/]+)?$/)?.[1];
+  if (!medicationId) return undefined;
+
+  const medication = medicationRequest?.contained?.find(
+    resource => resource.resourceType === 'Medication' && resource.id === medicationId
+  );
+  return medication?.resourceType === 'Medication' ? medication.code : undefined;
 }
 
-/*
- * Retrieve the coding for the medication from the medicationCodeableConcept if available.
- * Read coding from contained Medication matching the medicationReference otherwise.
- */
-export function getDrugCodeFromMedicationRequest(medicationRequest: MedicationRequest) {
-  const codeableConcept = getDrugCodeableConceptFromMedicationRequest(medicationRequest);
-  return codeableConcept?.coding?.[0];
+const rxNormSystem = 'http://www.nlm.nih.gov/research/umls/rxnorm';
+
+export function getDrugCodeFromMedicationRequest(medicationRequest: MedicationRequest | undefined) {
+  const codings = getDrugCodeableConceptFromMedicationRequest(medicationRequest)?.coding;
+  if (env.get('REACT_APP_EPIC_SUPPORTED_QUERIES').asBool()) {
+    return codings?.find(coding => coding.system === rxNormSystem) ?? codings?.[0];
+  }
+  return codings?.[0];
+}
+
+export function getMedicationRequestLabel(medicationRequest: MedicationRequest) {
+  const coding = getDrugCodeFromMedicationRequest(medicationRequest);
+  if (env.get('REACT_APP_EPIC_SUPPORTED_QUERIES').asBool()) {
+    return (
+      coding?.display ||
+      getDrugCodeableConceptFromMedicationRequest(medicationRequest)?.text ||
+      coding?.code
+    );
+  }
+  return coding?.display;
 }
 
 export function fetchFhirVersion(fhirServer: string) {
