@@ -21,7 +21,7 @@ import axios from 'axios';
 import PatientViewHook from '../../cds-hooks/resources/PatientView';
 import { hydrate } from '../../cds-hooks/prefetch/PrefetchHydrator';
 import { getCdsUrlsForPatientViewHook } from '../../util/util';
-import * as env from 'env-var';
+import env from '#env';
 
 interface PatientViewProps {
   client: Client;

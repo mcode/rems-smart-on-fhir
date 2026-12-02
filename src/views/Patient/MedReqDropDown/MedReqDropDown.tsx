@@ -37,7 +37,7 @@ import {
   getMedicationRequestLabel
 } from '../../Questionnaire/questionnaireUtil';
 import './MedReqDropDown.css';
-import * as env from 'env-var';
+import env from '#env';
 import type { MedicationBundle } from '../PatientView';
 import { submitToREMS } from '../submitToREMS';
 import { getStatus } from './etasuStatus/getStatus';

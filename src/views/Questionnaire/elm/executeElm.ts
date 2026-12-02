@@ -4,7 +4,7 @@ import buildPopulatedResourceBundle from './buildPopulatedResourceBundle';
 import Client from 'fhirclient/lib/Client';
 import { ExecutionInputs, LogType, OrderResource } from '../SmartApp';
 import { Bundle, Library } from 'fhir/r4';
-import * as env from 'env-var';
+import env from '#env';
 export interface ExecutionOutput {
   libraryName: string;
   bundle: Bundle;

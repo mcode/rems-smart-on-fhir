@@ -7,7 +7,7 @@ import {
   QuestionnaireResponseItem,
   ServiceRequest
 } from 'fhir/r4';
-import * as env from 'env-var';
+import env from '#env';
 
 export interface AppContext {
   questionnaire?: string;
