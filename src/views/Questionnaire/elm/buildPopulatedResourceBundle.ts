@@ -132,25 +132,25 @@ function doSearch(
 
       q._id = performer || '';
       if (type === 'PractitionerRole') {
+        if (!performer) {
+          callback([]);
+          return;
+        }
         smart
           .request(`PractitionerRole?practitioner=${performer}`, {
             resolveReferences: ['location', 'organization'],
             flat: true,
             graph: false
           })
-          .then(result => {
-            console.log(result);
-            const finalResult = [];
-            if (result && result.data) {
-              finalResult.push(result.data[0]);
-              if (result.references) {
-                Object.keys(result.references).forEach(e => {
-                  finalResult.push(result.references[e]);
-                });
-              }
-              callback(finalResult);
-            }
-          }, console.error);
+          .then(
+            result => {
+              const roles: FhirResource[] = result?.data ?? [];
+              const references: Record<string, FhirResource> = result?.references ?? {};
+              callback([...roles, ...Object.values(references)]);
+            },
+            processError(smart, callback)
+          );
+        return;
       } else if (performer) {
         if (performer.includes('PractitionerRole')) {
           q._id = ''; // Not implemented
