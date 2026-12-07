@@ -26,9 +26,10 @@ async function executeElm(
   const neededResources = retrieveNeededResources(
     executionInputs.mainLibraryMaps?.get(libraryName)
   );
-  // The Epic REMS submission includes the prescriber even when the form only prefills pharmacy data.
+  // Role-based prefill uses the referenced practitioner as well as the role.
   if (
-    env.get('REACT_APP_EPIC_SUPPORTED_QUERIES').asBool() &&
+    (neededResources.includes('PractitionerRole') ||
+      env.get('REACT_APP_EPIC_SUPPORTED_QUERIES').asBool()) &&
     !neededResources.includes('Practitioner')
   ) {
     neededResources.push('Practitioner');
