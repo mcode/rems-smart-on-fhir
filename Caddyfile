@@ -1,0 +1,17 @@
+{
+	admin off
+}
+
+:4040 {
+	root * /home/node/app/rems-smart-on-fhir/dist
+
+	@blockedPaths path /@* /src /src/* /node_modules /node_modules/* */.* *.map
+	@appRoutes path /launch /index /register /help /help/*
+
+	# Keep this order so application rewrites cannot bypass blocked paths.
+	route {
+		respond @blockedPaths 404
+		rewrite @appRoutes /index.html
+		file_server
+	}
+}

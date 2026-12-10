@@ -20,7 +20,7 @@ export default defineConfig({
     'import.meta.env.USE_INTERMEDIARY': JSON.stringify(process.env.USE_INTERMEDIARY)
   },
   // depending on your application, base can also be "/"
-  base: process.env.REACT_APP_VITE_BASE || '',
+  base: process.env.REACT_APP_VITE_BASE || '/',
   server: {
     port: parseInt(process.env.PORT!),
     open: false,

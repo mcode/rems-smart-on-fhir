@@ -42,11 +42,14 @@ See the section about [running tests](https://create-react-app.dev/docs/running-
 
 ### `npm run build`
 
-Builds the app for production to the `build` folder.\
+Builds the app for production to the `dist` folder.\
 It correctly bundles React in production mode and optimizes the build for the best performance.
 
 The build is minified and the filenames include the hashes.\
 Your app is ready to be deployed!
+
+The production Docker image builds the app at startup using the container's environment settings,
+then serves only `dist` with Caddy on port 4040. `npm start` runs Vite for development.
 
 See the section about [building and deploying](https://vitejs.dev/guide/build) for more information.
 
