@@ -12,12 +12,12 @@ RUN go get "github.com/caddyserver/caddy/v2/cmd/caddy@v${CADDY_VERSION}" \
 RUN go build -trimpath -tags=nobadger,nomysql,nopgx -ldflags="-s -w" -o /usr/bin/caddy \
     "$(go list -f '{{.Dir}}/main.go' github.com/caddyserver/caddy/v2/cmd/caddy)"
 
-FROM node:24-alpine
+FROM node:24.24.0-alpine3.25
 WORKDIR /home/node/app/rems-smart-on-fhir
 
 COPY --chown=node:node . .
-RUN apk upgrade --no-cache zlib \
-    && npm install --global npm@11.21.2 \
+RUN npm install --global npm@11.21.2 \
+    && npm run patch:container-npm \
     && npm install
 COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 COPY Caddyfile /etc/caddy/Caddyfile
