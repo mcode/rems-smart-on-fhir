@@ -7,7 +7,8 @@ RUN go mod init caddy
 RUN go get "github.com/caddyserver/caddy/v2/cmd/caddy@v${CADDY_VERSION}" \
     github.com/go-chi/chi/v5@v5.5.0 \
     github.com/klauspost/compress@v1.20.2 \
-    golang.org/x/net@v0.64.0 \
+    github.com/smallstep/certificates@v0.31.0 \
+    golang.org/x/net@v0.65.0 \
     go.opentelemetry.io/otel/sdk/log@v1.47.0
 RUN go build -trimpath -tags=nobadger,nomysql,nopgx -ldflags="-s -w" -o /usr/bin/caddy \
     "$(go list -f '{{.Dir}}/main.go' github.com/caddyserver/caddy/v2/cmd/caddy)"
