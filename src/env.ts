@@ -1,4 +1,12 @@
 import { from } from 'env-var';
 
-// Vite exposes these settings to the browser
-export default from(import.meta.env);
+const runtime = (
+  globalThis as typeof globalThis & {
+    REMS_SMART_CONFIG?: Record<string, string>;
+  }
+).REMS_SMART_CONFIG;
+
+export const routerBasename = runtime
+  ? runtime.REACT_APP_ROUTER_BASENAME
+  : process.env.REACT_APP_ROUTER_BASENAME;
+export default from(runtime ?? import.meta.env);
