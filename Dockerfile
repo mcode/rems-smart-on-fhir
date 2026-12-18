@@ -39,7 +39,10 @@ COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 COPY Caddyfile /etc/caddy/Caddyfile
 
 WORKDIR /home/node/app/rems-smart-on-fhir
-COPY --from=dependencies /home/node/app/rems-smart-on-fhir/ ./
+COPY --from=dependencies /home/node/app/rems-smart-on-fhir/package.json ./
+# UCUM declares a CSV exporter that SMART does not use.
+COPY --from=dependencies --exclude=csv-stringify --exclude=lodash.get \
+    /home/node/app/rems-smart-on-fhir/node_modules/ ./node_modules/
 COPY .env index.html tsconfig*.json vite.config.ts ./
 COPY public ./public
 COPY src ./src
