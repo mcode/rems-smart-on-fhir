@@ -4,7 +4,10 @@ WORKDIR /home/node/app/rems-smart-on-fhir
 COPY --chown=node:node . .
 RUN npm install --global npm@11.21.2 \
     && npm run patch:container-npm \
-    && npm install
+    && chown node:node /home/node/app/rems-smart-on-fhir
+
+USER node
+RUN npm install
 EXPOSE 4040
 EXPOSE 4041
 
