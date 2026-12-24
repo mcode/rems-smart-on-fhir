@@ -287,11 +287,11 @@ export function QuestionnaireForm(props: QuestionnaireProps) {
     const formErrors = LForms.Util.checkValidity() || [];
     setFormValidationErrors(formErrors);
 
-    document.addEventListener('click', event => {
+    const handleFormClick = (event: MouseEvent) => {
       if (
         props.filterChecked &&
         event.target instanceof Element &&
-        event.target?.id != `filterCheckbox-${props.questionnaireForm.id}` &&
+        !event.target.closest('[data-unfilled-filter]') &&
         event.target.id != 'attestationCheckbox'
       ) {
         const checkIfFilter = (
@@ -322,7 +322,10 @@ export function QuestionnaireForm(props: QuestionnaireProps) {
         }
         setFormValidationErrors(newErrors);
       }
-    });
+    };
+
+    document.addEventListener('click', handleFormClick);
+    return () => document.removeEventListener('click', handleFormClick);
   }, [popupState.savedResponse]);
 
   useEffect(() => {
