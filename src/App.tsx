@@ -8,7 +8,7 @@ import CloseIcon from '@mui/icons-material/CloseOutlined';
 import HelpIcon from '@mui/icons-material/Help';
 import { ReactElement, useCallback, useEffect, useState, MouseEvent } from 'react';
 import { MemoizedTabPanel } from './TabDisplay';
-import { IconButton } from '@mui/material';
+import { IconButton, Link } from '@mui/material';
 import { SmartApp } from './views/Questionnaire/SmartApp';
 import { AppContext, getAppContext } from './views/Questionnaire/questionnaireUtil';
 
@@ -101,6 +101,7 @@ function App(props: AppProps) {
         <div>
           <Box
             sx={{
+              display: 'flex',
               borderBottom: 1,
               borderColor: 'divider',
               position: 'fixed',
@@ -110,6 +111,7 @@ function App(props: AppProps) {
             }}
           >
             <Tabs
+              sx={{ flex: 1, minWidth: 0 }}
               orientation="horizontal"
               variant="scrollable"
               value={tabs.findIndex(tab => {
@@ -147,21 +149,17 @@ function App(props: AppProps) {
                   />
                 );
               })}
-              <div
-                style={{
-                  display: 'flex',
-                  marginLeft: 'auto',
-                  alignItems: 'center',
-                  paddingRight: '20px',
-                  cursor: 'pointer'
-                }}
-                onClick={() => {
-                  window.open('/help', '_blank');
-                }}
-              >
-                <span style={{ paddingRight: '5px' }}>Help</span> <HelpIcon />
-              </div>
             </Tabs>
+            <Link
+              href="/help"
+              target="_blank"
+              rel="noopener noreferrer"
+              color="inherit"
+              underline="hover"
+              sx={{ display: 'flex', alignItems: 'center', gap: '5px', pr: '20px' }}
+            >
+              Help <HelpIcon />
+            </Link>
           </Box>
           <div style={{ paddingTop: '48px' }}>
             {tabs.map((tab, i) => {

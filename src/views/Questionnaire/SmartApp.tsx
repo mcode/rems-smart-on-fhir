@@ -9,7 +9,7 @@ import {
   QuestionnaireResponse,
   ServiceRequest
 } from 'fhir/r4';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { QuestionnaireForm } from './QuestionnaireForm';
 import fetchFhirVersion, {
   AdaptiveForm,
@@ -112,7 +112,6 @@ export function SmartApp(props: SmartAppProps) {
     useState<PrepopulationResults | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [launchFailed, setLaunchFailed] = useState(false);
-  const [showOverlay, setShowOverlay] = useState<boolean>(false);
   const appContext: AppContext | undefined = props.appContext;
   const [specialtyRxBundle, setSpecialtyRxBundle] = useState<Bundle | null>(null);
   const [orderResource, setOrderResource] = useState<OrderResource | undefined>();
@@ -123,15 +122,16 @@ export function SmartApp(props: SmartAppProps) {
   const [adFormCompleted, setAdFormCompleted] = useState<boolean>(false);
   const [adFormResponseFromServer, setAdFormResponseFromServer] = useState<AdaptiveForm>();
   const [formElement, setFormElement] = useState<HTMLElement>();
-  const [ignoreRequiredCheckbox, setIgnoreRequiredCheckbox] = useState<boolean>(false);
+  const [ignoreRequiredFields, setIgnoreRequiredFields] = useState(false);
   const [questionnaireUrl, setQuestionnaireUrl] = useState<string | null>(null);
 
-  const showRequiredCheckbox: boolean = env.get('REACT_APP_DEVELOPER_MODE').asBool() ? true : false;
+  const formId = useId();
+  const filterCheckboxRef = useRef<HTMLInputElement>(null);
+  const filterCheckboxId = `filterCheckbox-${formId}`;
+  const ignoreRequiredFieldsId = `required-fields-checkbox-${formId}`;
+  const showRequiredFieldsOverride = env.get('REACT_APP_DEVELOPER_MODE').asBool();
   const smart = props.smartClient;
   let FHIR_VERSION = 'r4';
-  const toggleOverlay = () => {
-    setShowOverlay(!showOverlay);
-  };
   useEffect(() => {
     if (!props.standalone) {
       ehrLaunch(false);
@@ -227,15 +227,7 @@ export function SmartApp(props: SmartAppProps) {
       const sections = Array.from(formElement.getElementsByClassName('section'));
       const empty = Array.from(formElement.getElementsByClassName('ng-empty'));
 
-      let checked: boolean, filterCheckbox: HTMLInputElement;
-      if (!defaultFilter) {
-        filterCheckbox = document.getElementById(
-          questionnaire ? `filterCheckbox-${questionnaire.id}` : 'filterCheckbox'
-        ) as HTMLInputElement;
-        checked = filterCheckbox ? filterCheckbox.checked : false;
-      } else {
-        checked = true;
-      }
+      const checked = defaultFilter || filterCheckboxRef.current?.checked === true;
 
       items.map(element => {
         // filter all not-empty items
@@ -353,22 +345,8 @@ export function SmartApp(props: SmartAppProps) {
       });
 
       setFilterChecked(checked);
-      setFormFilled(document.querySelector('input.ng-empty:not([disabled])') == null);
+      setFormFilled(formElement.querySelector('input.ng-empty:not([disabled])') == null);
     }
-  };
-
-  // update the ignore required checkbox
-  const updateRequired = (defaultFilter: boolean) => {
-    let checked: boolean;
-    if (!defaultFilter) {
-      const requiredCheckbox = document.getElementById(
-        questionnaire ? `required-fields-checkbox-${questionnaire.id}` : 'required-fields-checkbox'
-      ) as HTMLInputElement;
-      checked = requiredCheckbox ? requiredCheckbox.checked : false;
-    } else {
-      checked = true;
-    }
-    setIgnoreRequiredCheckbox(checked);
   };
 
   const fetchResourcesAndExecuteCql = (
@@ -606,24 +584,6 @@ export function SmartApp(props: SmartAppProps) {
     setQuestionnaire(updatedQuestionnaire);
     setReloadQuestionnaire(true);
   };
-  const onFilterCheckboxRefChange = () => {
-    const filterCheckbox = document.getElementById(
-      questionnaire ? `filterCheckbox-${questionnaire.id}` : 'filterCheckbox'
-    ) as HTMLInputElement;
-    if (filterCheckbox != null) {
-      filterCheckbox.checked = filterChecked;
-    }
-  };
-
-  // update required checkbox ref
-  const onRequiredCheckboxRefChange = () => {
-    const requiredCheckbox = document.getElementById(
-      questionnaire ? `required-fields-checkbox-${questionnaire.id}` : 'required-fields-checkbox'
-    ) as HTMLInputElement;
-    if (requiredCheckbox != null) {
-      requiredCheckbox.checked = ignoreRequiredCheckbox;
-    }
-  };
 
   const getFhirWrapper = (fhirVersion: string): cqlfhir.FHIRWrapper => {
     if (fhirVersion == 'r4') {
@@ -668,32 +628,25 @@ export function SmartApp(props: SmartAppProps) {
             Form Help
           </a>
         </div>
-        <div className="task-button">
-          <label>Only Show Unfilled Fields</label>{' '}
+        <div className="task-button" data-unfilled-filter>
+          <label htmlFor={filterCheckboxId}>Only Show Unfilled Fields</label>{' '}
           <input
+            id={filterCheckboxId}
+            ref={filterCheckboxRef}
             type="checkbox"
-            onChange={() => {
-              filter(false);
-            }}
-            id={questionnaire ? `filterCheckbox-${questionnaire.id}` : 'filterCheckbox'}
-            ref={onFilterCheckboxRefChange}
-          ></input>
+            defaultChecked={filterChecked}
+            onChange={() => filter(false)}
+          />
         </div>
-        {showRequiredCheckbox && (
+        {showRequiredFieldsOverride && (
           <div className="task-button">
-            <label>Ignore required fields</label>{' '}
+            <label htmlFor={ignoreRequiredFieldsId}>Ignore required fields</label>{' '}
             <input
+              id={ignoreRequiredFieldsId}
               type="checkbox"
-              onChange={() => {
-                updateRequired(false);
-              }}
-              id={
-                questionnaire
-                  ? `required-fields-checkbox-${questionnaire.id}`
-                  : 'required-fields-checkbox'
-              }
-              ref={onRequiredCheckboxRefChange}
-            ></input>
+              defaultChecked={ignoreRequiredFields}
+              onChange={event => setIgnoreRequiredFields(event.currentTarget.checked)}
+            />
           </div>
         )}
       </div>
@@ -711,13 +664,6 @@ export function SmartApp(props: SmartAppProps) {
       <div> Fetching resources ... </div>
     ) : (
       <div className="App">
-        <div
-          className={'overlay ' + (showOverlay ? 'on' : 'off')}
-          onClick={() => {
-            console.log(showOverlay);
-            toggleOverlay();
-          }}
-        />
         {specialtyRxBundle ? (
           <RemsInterface specialtyRxBundle={specialtyRxBundle} />
         ) : (
@@ -736,7 +682,7 @@ export function SmartApp(props: SmartAppProps) {
             renderButtons={renderButtons}
             filterFieldsFn={filter}
             filterChecked={filterChecked}
-            ignoreRequiredChecked={ignoreRequiredCheckbox}
+            ignoreRequiredChecked={ignoreRequiredFields}
             formFilled={formFilled}
             updateQuestionnaire={updateQuestionnaire}
             ehrLaunch={ehrLaunch}
