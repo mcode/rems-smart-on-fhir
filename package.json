@@ -60,6 +60,7 @@
     ]
   },
   "devDependencies": {
+    "@rollup/plugin-inject": "5.0.5",
     "@testing-library/jest-dom": "^6.4.5",
     "@testing-library/react": "^16.3.0",
     "@types/express": "^4.17.21",
@@ -75,11 +76,15 @@
     "eslint": "^8.57.0",
     "eslint-plugin-react-hooks": "^4.6.0",
     "eslint-plugin-react-refresh": "^0.4.6",
+    "events": "3.3.0",
     "jsdom": "^24.0.0",
     "prettier": "^3.2.5",
+    "process": "0.11.10",
+    "stream-browserify": "3.0.0",
+    "timers-browserify": "2.0.12",
     "typescript": "^5.2.2",
+    "util": "0.12.5",
     "vite": "^8.3.8",
-    "vite-plugin-node-polyfills": "^0.28.0",
     "vitest": "^4.1.12"
   }
 }
